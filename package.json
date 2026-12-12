@@ -1,0 +1,34 @@
+{
+  "name": "opencode-predict",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ordo-systems/opencode-predict.git"
+  },
+  "packageManager": "bun@1.4.5",
+  "type": "module",
+  "engines": { "opencode": ">=2.5.1" },
+  "exports": { "./tui": "./tui.js" },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "README.ru.md",
+    "tui.js",
+    "predict.js",
+    "followup.js",
+    "words.js",
+    "data/CC-BY-SA-4.0.txt",
+    "data/Quill-MIT.txt",
+    "data/README.md",
+    "data/en.txt.gz",
+    "data/jargon.txt",
+    "data/ru.txt.gz"
+  ],
+  "scripts": {
+    "build": "bun scripts/package.js build",
+    "check:package": "bun scripts/package.js check",
+    "test": "bun test"
+  }
+}
