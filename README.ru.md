@@ -6,7 +6,9 @@ OpenCode Predict — плагин для терминала OpenCode 2.5.1. Он
 
 ## Подключение
 
-Укажите локальную копию репозитория или каталог `package/` из [распакованной сборки](https://github.com/ordo-systems/opencode-predict/blob/master/RELEASING.md#try-a-build). Добавьте абсолютный `file:` URL каталога в существующий массив `plugins` в `~/.config/opencode/cli.json`:
+Скачайте архив `.tgz` и соответствующий файл `.tgz.sha256` со страницы [релизов на GitHub](https://github.com/ordo-systems/opencode-predict/releases). Перед распаковкой сверьте SHA-256 архива с контрольной суммой в файле. Используйте каталог `package/` из архива или локальную копию репозитория.
+
+Добавьте абсолютный `file:` URL каталога в существующий массив `plugins` в `~/.config/opencode/cli.json`:
 
 ```json
 {
