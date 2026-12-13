@@ -1,8 +1,8 @@
-import { followup, userProse } from "./followup.js"
+import { followup, modelRef, userProse } from "./followup.js"
 
 const HOME = Symbol("home prompt")
 const notices = {
-  configuration: "Hybrid follow-ups are disabled. Check providerID and modelID.",
+  configuration: "Hybrid follow-ups are disabled. Check the model selector or providerID and modelID.",
   generation: "Could not generate a follow-up.",
   timeout: "Follow-up generation timed out.",
   insertion: "Could not insert the suggestion.",
@@ -36,11 +36,11 @@ export function drawWordOverlay(editor, { text, col, row, width }, create) {
   }
 }
 
-export function setupPredict(context, { makeWords, marker, drawWord, watchRoute }) {
+export function setupPredict(context, { makeWords, marker, drawWord, watchRoute, watchModel }) {
   const { data, renderer, ui, keymap } = context
   const { session } = data
   const engine = followup(context.options, context.client)
-  const stats = { learned: 0, words: 0, followups: 0, suggestions: 0, failed: 0, cancelled: 0 }
+  const stats = { learned: 0, words: 0, followups: 0, suggestions: 0, failed: 0, cancelled: 0, sessionUnavailable: 0 }
   const markers = new Set(), models = new Map(), admissions = new Map()
   const deliveries = new Set(), successes = new Set()
   const warned = new Set()
@@ -87,8 +87,9 @@ export function setupPredict(context, { makeWords, marker, drawWord, watchRoute 
   function cancel() {
     epoch++
     if (prediction) {
-      const { control, editor, edit, text } = prediction
+      const { control, editor, edit, text, unwatch } = prediction
       prediction = undefined
+      unwatch?.()
       if (!text) stats.cancelled++
       control.abort()
       editor.off("line-info-change", edit)
@@ -104,6 +105,12 @@ export function setupPredict(context, { makeWords, marker, drawWord, watchRoute 
   }
 
   const atTail = (editor) => editor.getTextRange(0, editor.cursorOffset) === editor.plainText
+
+  function readModel() {
+    try { return modelRef(ui.model?.current?.()) } catch { return undefined }
+  }
+  const modelKey = () => JSON.stringify(readModel())
+  const modelMatches = (current) => !current?.modelKey || current.modelKey === modelKey()
 
   function draw() {
     const key = routeKey(), editor = editable(key), draft = editor?.plainText
@@ -173,16 +180,30 @@ export function setupPredict(context, { makeWords, marker, drawWord, watchRoute 
         abort = () => reject(signal.reason)
         signal.addEventListener("abort", abort, { once: true })
       })
-      const text = await Promise.race([engine.suggest(session.message.list(sessionID), deliveredID, signal), interrupted])
+      const suggestion = engine.suggest(session.message.list(sessionID), deliveredID, signal, {
+        selectSessionModel() {
+          const model = readModel()
+          if (!model) return
+          current.modelKey = JSON.stringify(model)
+          const unwatch = watchModel(modelKey, (key) => {
+            if (prediction === current && key !== current.modelKey) cancel()
+          })
+          if (prediction === current) current.unwatch = unwatch
+          else unwatch()
+          return model
+        },
+        onSessionUnavailable() { stats.sessionUnavailable++ },
+      })
+      const text = await Promise.race([suggestion, interrupted])
       signal.throwIfAborted()
-      if (!stillEditing()) return
+      if (!stillEditing() || !modelMatches(current)) return
       if (text) {
         current.text = text
         stats.suggestions++
         renderer.requestRender()
       }
     } catch {
-      if (!control.signal.aborted && stillEditing()) {
+      if (!control.signal.aborted && stillEditing() && modelMatches(current)) {
         stats.failed++
         warn(deadline.aborted ? "timeout" : "generation")
       }
@@ -190,6 +211,7 @@ export function setupPredict(context, { makeWords, marker, drawWord, watchRoute 
       if (abort) signal.removeEventListener("abort", abort)
       if (prediction === current && !current.text) {
         prediction = undefined
+        current.unwatch?.()
         editor.off("line-info-change", edit)
       }
     }
@@ -268,6 +290,10 @@ export function setupPredict(context, { makeWords, marker, drawWord, watchRoute 
       run() {
         if (!canAccept()) return false
         const { editor, kind, text } = shown
+        if (kind === "followup" && !modelMatches(prediction)) {
+          cancel()
+          return
+        }
         hide()
         if (kind === "followup") cancel()
         try { editor.insertText(text) } catch {
@@ -286,7 +312,8 @@ export function setupPredict(context, { makeWords, marker, drawWord, watchRoute 
         ui.toast.show({
           title: "OpenCode Predict",
           message: `${engine.mode} · learned: ${stats.learned} · words accepted: ${stats.words} · follow-ups accepted: ${stats.followups}`
-            + ` · follow-ups made: ${stats.suggestions} · failed: ${stats.failed} · cancelled: ${stats.cancelled}`,
+            + ` · follow-ups made: ${stats.suggestions} · failed: ${stats.failed} · cancelled: ${stats.cancelled}`
+            + ` · session unavailable: ${stats.sessionUnavailable}`,
         })
       },
     }],

@@ -4,6 +4,13 @@ import { createEffect, createRoot, on, onCleanup } from "solid-js"
 import { createWords } from "./words.js"
 import { drawWordOverlay, setupPredict } from "./predict.js"
 
+function watch(read, change, defer = false) {
+  return createRoot((dispose) => {
+    createEffect(on(read, change, { defer }))
+    return dispose
+  })
+}
+
 export default Plugin.define({
   id: "predict",
   setup(context) {
@@ -22,14 +29,12 @@ export default Plugin.define({
         }))
       },
       watchRoute(reset) {
-        return createRoot((dispose) => {
-          createEffect(on(() => {
-            const route = context.ui.router.current()
-            return route.type === "session" ? `session:${route.sessionID}` : route.type
-          }, reset, { defer: true }))
-          return dispose
-        })
+        return watch(() => {
+          const route = context.ui.router.current()
+          return route.type === "session" ? `session:${route.sessionID}` : route.type
+        }, reset, true)
       },
+      watchModel: watch,
     })
   },
 })
