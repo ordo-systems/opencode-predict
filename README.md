@@ -6,7 +6,9 @@ OpenCode Predict is a terminal plugin for OpenCode 2.5.1. It completes English a
 
 ## Install
 
-Point OpenCode at a local checkout, or at the `package/` directory from an [unpacked build](https://github.com/ordo-systems/opencode-predict/blob/master/RELEASING.md#try-a-build). Add its absolute file URL to the existing `plugins` array in `~/.config/opencode/cli.json`:
+Download the `.tgz` and matching `.tgz.sha256` from [GitHub Releases](https://github.com/ordo-systems/opencode-predict/releases). Compare the archive's SHA-256 digest with the checksum file before unpacking it, then use the extracted `package/` directory. You can also use a local clone instead.
+
+Add the directory's absolute file URL to the existing `plugins` array in `~/.config/opencode/cli.json`:
 
 ```json
 {
