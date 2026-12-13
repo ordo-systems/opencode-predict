@@ -1,0 +1,16 @@
+/dist/
+/node_modules/
+/.serena/
+.env*
+*.key
+*.token
+.agents-work/
+.agents-worktree/
+.DS_Store
+.opencode/
+opencode.json
+opencode.jsonc
+tui.json
+tui.jsonc
+cli.json
+cli.jsonc
