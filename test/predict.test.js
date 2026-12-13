@@ -9,6 +9,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 function harness(options, client) {
   const events = new Map(), frames = new Set(), layers = [], toasts = [], learned = []
   const messages = new Map(), pending = new Map(), permissions = new Map(), forms = new Map(), statuses = new Map()
+  const modelWatches = new Set()
+  let selectedModel, modelReads = 0
   let route = { type: "session", sessionID: "a" }, mode = "base", marker, watch, slotProps
   let wordOverlay
   const editor = Object.assign(new EventEmitter(), {
@@ -51,6 +53,10 @@ function harness(options, client) {
     keymap: { mode: { current: () => mode }, layer: (layer) => layers.push(layer) },
     ui: {
       router: { current: () => route },
+      model: { current() {
+        modelReads++
+        return typeof selectedModel === "function" ? selectedModel() : selectedModel
+      } },
       slot(slot) {
         expect(slot.append).toBe("prompt.footer")
         slotProps = { get sessionID() { return route.sessionID }, mode: "normal" }
@@ -86,6 +92,12 @@ function harness(options, client) {
       }
     },
     watchRoute(effect) { watch = effect; return () => { watch = undefined } },
+    watchModel(read, change) {
+      const effect = () => change(read())
+      modelWatches.add(effect)
+      effect()
+      return () => modelWatches.delete(effect)
+    },
   })
   function edit(text) {
     editor.plainText = text
@@ -127,6 +139,11 @@ function harness(options, client) {
     mode: (value) => { mode = value },
     shell: (value) => { slotProps.mode = value ? "shell" : "normal" },
     route: (value) => { route = value; watch?.() },
+    model: (value, notify = true) => {
+      selectedModel = value
+      if (notify) modelWatches.forEach((effect) => effect())
+    },
+    get modelReads() { return modelReads },
   }
 }
 
@@ -367,6 +384,116 @@ test("invalid hybrid settings warn once while word suggestions remain available"
   expect(h.tab()).toBe(true)
   expect(h.editor.plainText).toBe("hello")
   h.stop()
+})
+
+test("session hybrid reads the selected model only for semantic work and follows the next turn's selection", async () => {
+  const calls = []
+  const client = { experimental: { generate: { text({ model }) {
+    calls.push(model)
+    return { text: "Compare that with a different example." }
+  } } } }
+  const h = harness({ mode: "hybrid", model: "session" }, client)
+  async function turn(id, reply) {
+    h.admitted("a", "Explain the parser", id)
+    h.delivered("a", id)
+    h.succeeded("a", reply, id)
+    await tick()
+    h.frame()
+  }
+  h.model({ providerID: "one", modelID: "model-a", variant: "fast" })
+  h.edit("hel")
+  h.frame()
+  expect(h.tab()).toBe(true)
+  h.edit("")
+  expect(h.modelReads).toBe(0)
+  await turn("local", "No tests were run.")
+  expect(h.editor.placeholder).toMatch(/which focused tests/i)
+  expect(h.modelReads).toBe(0)
+  expect(calls).toEqual([])
+
+  await turn("first", "The parser reads arguments from left to right.")
+  expect(calls).toEqual([{ providerID: "one", id: "model-a", variant: "fast" }])
+  expect(h.editor.placeholder).toBe("Compare that with a different example.")
+  h.model({ providerID: "two", modelID: "model-b" })
+  expect(h.editor.placeholder).toBe("Ask anything")
+  expect(h.tab()).toBe(false)
+  await tick()
+  expect(calls).toHaveLength(1)
+  await turn("second", "The parser reads arguments from left to right.")
+  expect(calls).toEqual([{ providerID: "one", id: "model-a", variant: "fast" }, { providerID: "two", id: "model-b" }])
+  // An offered Tab must not fall through if the selection changed before its watcher ran.
+  expect(h.editor.placeholder).toBe("Compare that with a different example.")
+  h.model({ providerID: "two", modelID: "model-b", variant: "thorough" }, false)
+  expect(h.tab()).toBe(true)
+  expect(h.editor.plainText).toBe("")
+  expect(h.editor.placeholder).toBe("Ask anything")
+  expect(h.tab()).toBe(false)
+  expect(h.toasts).toEqual([])
+  h.sayStats()
+  expect(h.toasts.at(-1).message).toContain("session unavailable: 0")
+  h.stop()
+})
+
+test("a variant-only switch aborts in-flight session generation without replaying the turn", async () => {
+  const request = Promise.withResolvers()
+  const calls = []
+  const client = { experimental: { generate: { text(input, opts) {
+    calls.push({ input, ...opts })
+    return request.promise
+  } } } }
+  const h = harness({ mode: "hybrid", model: "session" }, client)
+  h.model({ providerID: "provider", modelID: "model", variant: "fast" })
+  h.admitted("a", "Explain the parser", "sent")
+  h.delivered("a", "sent")
+  h.succeeded("a", "The parser reads arguments from left to right.", "success")
+  await tick()
+  expect(calls).toHaveLength(1)
+  h.model({ providerID: "provider", modelID: "model", variant: "thorough" })
+  expect(calls[0].signal.aborted).toBe(true)
+  h.model({ providerID: "provider", modelID: "model", variant: "fast" })
+  request.resolve({ text: "A stale model result." })
+  h.event("session.execution.succeeded", "a", {}, "success")
+  await tick()
+  h.frame()
+  expect(h.editor.placeholder).toBe("Ask anything")
+  expect(h.tab()).toBe(false)
+  expect(calls).toHaveLength(1)
+  expect(h.toasts).toEqual([])
+  h.stop()
+})
+
+test("session hybrid counts unavailable semantic turns without warning or counting local templates", async () => {
+  let calls = 0
+  const client = { experimental: { generate: { text() { calls++ } } } }
+  for (const [selection, availableClient] of [
+    [undefined, client],
+    [{ providerID: "provider" }, client],
+    [{ providerID: "provider", modelID: "model", variant: null }, client],
+    [() => { throw Error("selection fixture") }, client],
+    [{ providerID: "provider", modelID: "model" }, { generate: { text() { calls++ } } }],
+  ]) {
+    const h = harness({ mode: "hybrid", model: "session" }, availableClient)
+    h.model(selection)
+    h.admitted("a", "Explain the parser", "unknown")
+    h.delivered("a", "unknown")
+    h.succeeded("a", "The parser reads arguments from left to right.", "unknown")
+    await tick()
+    h.frame()
+    expect(h.editor.placeholder).toBe("Ask anything")
+    if (!availableClient.experimental) expect(h.modelReads).toBe(0)
+    h.admitted("a", "Check my change", "local")
+    h.delivered("a", "local")
+    h.succeeded("a", "I fixed the input parser.", "local")
+    await tick()
+    h.frame()
+    expect(h.editor.placeholder).toMatch(/which tests to run/)
+    expect(h.toasts).toEqual([])
+    h.sayStats()
+    expect(h.toasts.at(-1).message).toContain("session unavailable: 1")
+    expect(h.toasts.at(-1).message).toContain("failed: 0")
+    h.stop()
+  }
+  expect(calls).toBe(0)
 })
 
 test("hybrid aborts stale work and doesn't replay a turn after drafts, route changes or permission", async () => {

@@ -20,7 +20,7 @@ Keep the other entries and use `/reload` in OpenCode. In the normal prompt, type
 
 **`offline` (default):** Predict makes no external calls. Word completion uses bundled dictionaries, not a model. After repeated word sequences in eligible messages, Predict can also suggest the next word. It keeps this learning in memory for up to 16 sessions and does not backfill chat history or write learned data to disk. Offline follow-ups use a small set of rules, so often there is no suggestion. This setting does not change how OpenCode handles regular chat requests.
 
-**Hybrid (opt-in):** To let a model suggest a follow-up when no local rule matches, replace only the Predict entry in `plugins` with:
+**Hybrid (opt-in):** Predict tries local rules first. To use a fixed model when no rule matches, replace only the Predict entry in `plugins` with:
 
 ```json
 {
@@ -33,7 +33,11 @@ Keep the other entries and use `/reload` in OpenCode. In the normal prompt, type
 }
 ```
 
-Predict can send up to 480 characters each from the relevant user message and one plain-text block of the assistant reply to the configured model through OpenCode. Both IDs are required; a provider name does not guarantee local inference, and calls may cost money. Word completion stays local. There is no `local-llm` mode. Filters are not secret detection or redaction; stay offline if the excerpts must not be sent to a model.
+To follow the current OpenCode TUI selection instead, use `"options": { "mode": "hybrid", "model": "session" }` in that entry and omit both `providerID` and `modelID`. When requesting a suggestion, Predict uses the selected provider and model IDs and the variant, if one is selected. If no session model is available, only local templates apply.
+
+The suggestion is a separate model call that may cost money. Predict sends up to 480 characters each from the relevant user message and one plain-text block of the assistant reply, not the full chat. In session mode, changing the selected provider can send subsequent excerpts to a different provider. Predict does not retry failed calls. Word completion stays local. There is no `local-llm` mode, and a provider name does not guarantee local inference. Filters do not redact secrets; stay offline if the excerpts must not be sent to a model.
+
+OpenCode 2.5.1's experimental generation API resolves those IDs using the server's base configuration. Project-specific endpoint overrides may not apply, so excerpts can go to a different endpoint than the chat, even with the same IDs. Stay offline if you're unsure where excerpts would go.
 
 ## When suggestions appear
 

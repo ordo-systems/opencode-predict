@@ -85,7 +85,14 @@ test("unsafe modes and content are rejected; provider errors are neither retried
   let calls = 0
   const client = { experimental: { generate: { text() { calls++; throw Error("offline fixture") } } } }
   const messages = turn("Explain index types", "A B-tree keeps its search keys ordered.")
-  for (const options of [{ mode: "hybrid", providerID: "p" }, { mode: "local-llm", providerID: "localhost", modelID: "m" }, { mode: "typo" }]) {
+  for (const options of [
+    { mode: "hybrid", providerID: "p" },
+    { mode: "hybrid", model: "session", providerID: "p", modelID: "m" },
+    { mode: "hybrid", model: "session", modelID: "m" },
+    { mode: "hybrid", model: "auto", providerID: "p", modelID: "m" },
+    { mode: "local-llm", providerID: "localhost", modelID: "m" },
+    { mode: "typo" },
+  ]) {
     const disabled = followup(options, client)
     expect(await disabled.suggest(messages, "sent", signal())).toBe("")
     expect(await disabled.suggest(turn("Fix validation", "I fixed the input parser."), "sent", signal())).toBe("")
